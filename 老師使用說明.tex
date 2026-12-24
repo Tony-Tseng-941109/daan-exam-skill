@@ -1,0 +1,68 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=1.6cm]{geometry}
+\usepackage{xeCJK, enumitem, booktabs, xcolor, titlesec}
+\setCJKmainfont{NotoSerifCJKtc}[Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold]
+\setCJKmonofont{NotoSerifCJKtc}[Extension=.otf, UprightFont=*-Regular]
+\renewcommand{\baselinestretch}{1.15}
+\setlength{\parindent}{0pt}
+\setlist{nosep, leftmargin=2em}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\pagestyle{empty}
+\newcommand{\say}[1]{\colorbox{cyan!12}{\parbox{\dimexpr\linewidth-2\fboxsep}{#1}}}
+\begin{document}
+{\LARGE\textbf{大安高工段考卷製作 使用說明}}
+
+上傳自己的考卷，取得學校格式的題目卷與詳解 PDF。
+
+\section*{第一次使用：安裝}
+\begin{enumerate}
+    \item 登入 claude.ai，到「設定 → 功能（Settings → Capabilities）」，開啟「程式執行與檔案建立」。
+    \item 上傳 \texttt{daan-exam.zip}，選單位置依版本不同：
+    \begin{itemize}
+        \item 側邊欄 Plugins → Add → Upload plugin
+        \item 或 Customize → Skills → ＋ → Upload a skill
+    \end{itemize}
+    \item 確認清單中的 daan-exam 已開啟。
+\end{enumerate}
+
+\section*{製作考卷}
+\begin{enumerate}
+    \item 開新對話，上傳考卷。可用 Word、PDF、掃描檔、照片或手寫稿。
+    \item 輸入：
+
+    \say{請幫我把這份考卷做成正式段考卷。}
+    \item 回答提問：格式（建議選「先使用預設格式標準」），以及原稿沒寫的卷頭資料。
+    \item 收到題目卷後核對，再回覆要修改的地方。
+    \item 題目卷確認後，請它接著做詳解。
+\end{enumerate}
+
+\section*{常用的修改說法}
+\begin{tabular}{@{}ll@{}}
+\toprule
+想改的地方 & 可以這樣說 \\
+\midrule
+班級勾選 & 改成不適用班級：圖傳一 \\
+繳交方式 & 改勾「僅繳答案卡」 \\
+作答空間 & 計算題留白多一點 \\
+版面 & 改成單欄 \\
+圖號 & 保留原稿的「圖一、圖二」 \\
+題目 & 第 5 題的 10 Ω 改成 20 Ω \\
+\bottomrule
+\end{tabular}
+
+\section*{送印前請核對}
+\begin{itemize}
+    \item 題數、配分、數值與單位。
+    \item 電路圖的極性、箭頭與元件數值。
+    \item 詳解由 AI 解題，答案請自行確認過再使用。
+    \item 列印時選「實際大小」，紙張為 B4。
+\end{itemize}
+
+\section*{上傳前請注意}
+\begin{itemize}
+    \item 照片要拍正、拍清楚，一頁一張，並依頁序上傳。
+    \item 原稿不要包含學生姓名、座號、成績。
+    \item 考題在考試前屬於機密，請使用自己的帳號，不要分享對話連結。
+    \item Word 內的公式若沒有正確顯示，請另存成 PDF 再上傳。
+\end{itemize}
+\end{document}

@@ -1,0 +1,53 @@
+\documentclass{daanexam}   % 學校用 JIS B4 影印紙時改成 \documentclass[jisb4paper]{daanexam}
+
+% ============================================================
+% 考卷資料（題目卷與詳解必須相同）
+% ============================================================
+\renewcommand{\ExamYear}{}        % 例：114
+\renewcommand{\ExamSemester}{}    % 1 或 2
+\renewcommand{\ExamTurn}{}        % 第 1 次期中考／第 2 次期中考／期末考
+\renewcommand{\ExamSubject}{}     % 例：電工機械 I
+\renewcommand{\ExamClasses}{}     % 適用班級，例：電機二甲、電機二乙
+\renewcommand{\nExamClasses}{}    % 不適用班級；原稿勾這一格時才填
+\renewcommand{\ExamSubmit}{paper} % paper card sheet card+sheet exam+card exam+sheet
+% \ExamCode{}                     % 左下角編號，原稿有才填
+
+% 作答留白：基本值可調，plus 讓頁面自動撐滿
+\renewcommand{\vblank}{\par\vspace{45pt plus 80pt minus 20pt}}   % 計算題
+\renewcommand{\sblank}{\par\vspace{8pt plus 30pt minus 4pt}}     % 選擇題、觀念題
+
+\setlength{\columnsep}{20pt}   % 雙欄間距，避免右欄兩位數題號貼到左欄
+
+\begin{document}
+
+\MakeExamHeader
+
+% 作答說明，原稿有寫才放，例如：
+% \noindent
+% $\blacktriangle$ 可以使用計算機。
+
+\begin{multicols}{2}
+
+\subsection*{一、選擇題（每題 3 分，共 30 分）}
+
+\begin{enumerate}[(\hspace{20pt}) 1.]
+
+    \begin{minipage}{\linewidth}
+    \item 題幹
+    \autooptions
+        {選項 A}
+        {選項 B}
+        {選項 C}
+        {選項 D}
+    \end{minipage}
+    \sblank
+
+\end{enumerate}
+
+\end{multicols}
+
+\begin{center}
+    \Large【試題結束】
+\end{center}
+
+\end{document}

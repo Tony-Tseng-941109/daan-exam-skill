@@ -1,0 +1,12 @@
+# 安裝檔放在 Releases
+*.zip
+*.skill
+
+# LaTeX 暫存檔
+*.aux
+*.log
+*.synctex.gz
+
+__pycache__/
+Thumbs.db
+.DS_Store
