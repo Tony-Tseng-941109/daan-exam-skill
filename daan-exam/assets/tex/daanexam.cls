@@ -132,6 +132,12 @@
 \newcommand{\vblank}{\par\vspace{45pt plus 80pt minus 20pt}}      % 計算題留白
 \newcommand{\sblank}{\par\vspace{8pt plus 30pt minus 4pt}}        % 觀念題留白
 \ifShowAnswer\else\ifAnswerSheet\raggedbottom\else\flushbottom\fi\fi
+% 詳解：分數不碰到上下行；同一題的文字和附圖盡量不拆到兩欄
+\ifShowAnswer
+    \AtBeginDocument{\lineskip=5pt\lineskiplimit=4pt\interlinepenalty=10000\@beginparpenalty=10000\raggedcolumns}
+\fi
+% \begin{enumerate}[\AnsLine 1.]：答案線在題號前，一位數和兩位數題號的線都對齊
+\newcommand{\AnsLine}{\underline{\hspace{60pt}}\ifnum\value{enumi}<10 \phantom{1}\fi\ }
 
 % ---------------- 考卷變數 ---------------- %
 \newcommand{\ExamYear}{??}
@@ -181,7 +187,7 @@
     \section*{科目：\ExamSubject}
 \end{minipage}\hfill
 \begin{tabular}{|>{\centering\arraybackslash}m{80pt}|}
-    \hline 得分\\ \hline \rule{0pt}{46pt}\\ \hline
+    \hline \rule[-6pt]{0pt}{21pt}得分\\ \hline \rule{0pt}{46pt}\\ \hline
 \end{tabular}
 \vspace{8pt}
 \section*{\daan@studentline}
@@ -204,7 +210,7 @@
     \daan@cells{\daan@empty}{#1}%
     \edef\daan@spec{|>{\noexpand\centering\noexpand\arraybackslash}m{48pt}|*{\arabic{daan@n}}{>{\noexpand\centering\noexpand\arraybackslash}m{\the\daan@cw}|}}%
     \expandafter\tabular\expandafter{\daan@spec}\hline
-    \rule[-5pt]{0pt}{17pt}題號\daan@nos\\ \hline
+    \rule[-6pt]{0pt}{21pt}題號\daan@nos\\ \hline
     \rule[-10pt]{0pt}{28pt}答案\daan@row\\ \hline
     \endtabular}\par\vspace{6pt}}
 % \AnsBlank{(1),(2),…}：填充格子，題號在左上角，每列最多 4 格

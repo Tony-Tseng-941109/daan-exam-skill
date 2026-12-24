@@ -85,7 +85,7 @@ def sections(raw):
             out.append((title, "blank", [f"({b})" for b in blanks]))
         elif mark or re.search(r"\\(?:auto)?options\b", body):
             out.append((title, "choice", [str(a) for a, _ in items]))
-        elif WORK.search(re.split("[（(]", title)[0]) and not re.search(r"\\underline\{\s*\\hspace|_{4,}", body):
+        elif WORK.search(re.split("[（(]", title)[0]) and not re.search(r"\\underline\{\s*\\hspace|\\AnsLine|_{4,}", body):
             out.append((title, "work", [str(a) for a, _ in items]))
         else:
             out.append((title, "blank", [x for a, sub in items for x in ([f"{a}.{s}" for s in sub] or [f"{a}."])]))

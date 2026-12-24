@@ -13,7 +13,7 @@ import sheet
 import verify
 
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets" / "tex"
-CLS_SHA = "59bc2d3105ac91e2e78cdc9582343795002ae9bd9b10a90906119f86876cca6c"   # daanexam.cls 的指紋，用來確認範本沒有被改寫
+CLS_SHA = "71c476dcff95707dae906d90866e8c6c191a683649b718aad487e05caec8f7c5"   # daanexam.cls 的指紋，用來確認範本沒有被改寫
 VARS = ["ExamYear", "ExamSemester", "ExamTurn", "ExamSubject", "ExamClasses", "nExamClasses", "ExamSubmit"]
 SUBMIT = {"paper", "card", "sheet", "card+sheet", "exam+card", "exam+sheet"}
 
@@ -96,6 +96,8 @@ def lint(raw, is_q, is_a=False):
         (r"[\u4e00-\u9fff][?,;:](?!\d)", "中文句子出現半形標點"),
         (r"(?<![\w$\\{.])\d+(?:\.\d+)?\s?(?:k|M|m|\\mu|μ)?(?:V|A|W|Hz|F|H|Ω|VA|VAR|rpm)(?![\w}])", "數值與單位可能沒放進數學環境"),
     ]
+    if not is_q:
+        rules.append((r"\\mathbf\{", "粗體答案請用 \\boldsymbol{}，\\mathbf 會漏掉 π、根號，也會讓 x 變直立"))
     lines = strip_comments(raw).split("\n")
     for pat, msg in rules:
         hit = [str(i) for i, l in enumerate(lines, 1) if re.search(pat, l) and not l.lstrip().startswith("\\renewcommand")]
@@ -108,9 +110,13 @@ def structure(raw):
     """列出大題與格數，供人工和原稿核對。"""
     t = sheet.flatten(strip_comments(raw).split(r"\begin{document}", 1)[-1])
     out = []
+    answer = bool(re.search(r"\\documentclass\[[^\]]*answer", strip_comments(raw)))
     parts = re.split(r"\\subsection\*\s*\{", t)
     for p in parts[1:]:
         title = braces("{" + p, 0)
+        if answer:      # 詳解只數總表，後面的逐題詳解不重複計算
+            out.append(f"  {title}｜總表 {len(re.findall(r'\\task\b', p.split(chr(92) + 'subsubsection')[0]))} 個答案")
+            continue
         out.append(f"  {title}｜\\item {len(re.findall(r'\\item\b(?!\s*\[)', p))}、\\task {len(re.findall(r'\\task\b', p))}、選項組 {len(re.findall(r'\\(?:auto)?options\b', p))}")
     blanks = [int(x) for x in re.findall(r"\\(?:cell)?blank\{(\d+)\}", t)]
     if blanks:
@@ -123,12 +129,20 @@ def structure(raw):
         # 小題：有子題的題目算子題數，沒有子題的算 1
         chunks = re.split(r"\\item\b(?!\s*\[)", p)[1:]
         n["小題"] = sum(max(1, len(re.findall(r"\\item\s*\[\(\d+\)\]", c))) for c in chunks)
+        if answer:
+            table = p.split(r"\subsubsection")[0]
+            k = len(re.findall(r"\\task\b", table))
+            if not k:
+                continue
+            # 總表用 (1)、(2) 編號時每個答案是一格，否則是一題；含子題時無法只靠數量判斷
+            unit = "格" if re.search(r"label=\{?\(\\arabic", table) else "題"
+            n = {"題": None, "格": None, "小題": None, unit: k}
         m = re.search(r"共(\d+)(小題|題|格)", title)
-        if m and int(m[1]) != n[m[2]]:
+        if m and n[m[2]] is not None and int(m[1]) != n[m[2]]:
             out.append(f"  ！標題寫共 {m[1]} {m[2]}，實際 {n[m[2]]} {m[2]}：{title}")
         e = re.search(r"每(小題|題|格)(\d+(?:\.\d+)?)分", title)
         s = re.search(r"共(\d+(?:\.\d+)?)分", title)
-        if e and s and title.count("每") == 1 and abs(n[e[1]] * float(e[2]) - float(s[1])) > 1e-6:
+        if e and s and n[e[1]] is not None and title.count("每") == 1 and not re.search(r"第[\d、～~-]+(?:小題|題|格)", title) and abs(n[e[1]] * float(e[2]) - float(s[1])) > 1e-6:
             out.append(f"  ！{n[e[1]]} {e[1]} × {e[2]} 分 = {n[e[1]] * float(e[2]):g} 分，標題寫 {s[1]} 分：{title}")
     heads = " ".join(re.findall(r"\\subsection\*\{.*", t)).replace("$", "").replace("\\", "")
     total = re.findall(r"共\s*(\d+(?:\.\d+)?)\s*分", heads) or re.findall(r"(\d+(?:\.\d+)?)\s*[%％]", heads)
@@ -242,11 +256,11 @@ def main():
         checked, wrong = verify.compare(raw, (d / "recheck.txt").read_text(encoding="utf-8"))
         if wrong or not checked:
             bad.append(f"二次判讀還有 {wrong} 處不同" if checked else "recheck.txt 沒有內容或格式不對")
-    print(f"✓ 編譯成功：{pages} 頁" + (f"，最後一頁剩 {float(remain[-1]):.0f}pt（整頁約 890pt）" if remain and float(remain[-1]) >= 0 else ""))
+    print(f"✓ 編譯成功：{pages} 頁" + (f"，最後一頁剩 {float(remain[-1]):.0f}pt（整頁約 890pt）" if remain and 0 <= float(remain[-1]) < 1000 else ""))
     if not is_a:
         print("\n".join(structure(raw)))
     print("  預覽圖：" + "、".join(str(f.relative_to(d)) for f in sorted(prev.glob(f"{stem}-*.png"))))
-    tags = re.findall(r"%\s*(\[(?:待確認|原稿疑誤|答案存疑|已更正)\].*)", raw)
+    tags = re.findall(r"%\s*(\[(?:待確認|原稿疑誤|答案存疑|已更正|已調整)\].*)", raw)
     if tags:
         print("註記（交付時要告訴老師）：")
         print("\n".join("  " + x for x in tags))
@@ -282,7 +296,7 @@ def main():
                 if (d / g).is_file():
                     z.write(d / g, g)
         if is_q:
-            note = [f"{name} 檢查紀錄", f"時間：{datetime.datetime.now():%Y-%m-%d %H:%M}", f"頁數：{pages}", f"二次判讀：比對 {checked} 題，全部相符",
+            note = [f"{name} 檢查紀錄", f"時間：{datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))):%Y-%m-%d %H:%M}（台灣時間）", f"頁數：{pages}", f"二次判讀：比對 {checked} 題與作答說明，全部相符",
                     f"範本：標準版 {CLS_SHA[:8]}", *structure(raw), *(["註記："] + ["  " + x for x in tags] if tags else [])]
             (out / f"{name}_檢查紀錄.txt").write_text("\n".join(note) + "\n", encoding="utf-8")
         print(f"已輸出：{out / name}.pdf、{name}_LaTeX原始檔.zip")
