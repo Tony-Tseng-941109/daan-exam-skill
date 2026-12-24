@@ -4,13 +4,16 @@
 用法：
   python3 build.py exam_Q.tex                編譯並檢查，預覽圖在 preview/
   python3 build.py exam_S.tex --deliver DIR  檢查通過後，把 PDF 和 .tex 放進 DIR
-exam_Q.tex 是題目卷，exam_S.tex 是詳解，exam_A.tex 是 sheet.py 產生的空白答案紙。缺少的範本與套件檔會自動複製到同一個資料夾。
+exam_Q.tex 是題目卷，exam_S.tex 是詳解，exam_A.tex 是 sheet.py 產生的空白答案紙。範本與套件檔會自動複製到同一個資料夾，每次都用標準版覆蓋。
+題目卷要有通過比對的 recheck.txt（見 verify.py）才能 --deliver。
 """
-import argparse, pathlib, re, shutil, subprocess, sys, zipfile
+import argparse, datetime, hashlib, pathlib, re, shutil, subprocess, sys, zipfile
 
 import sheet
+import verify
 
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets" / "tex"
+CLS_SHA = "59bc2d3105ac91e2e78cdc9582343795002ae9bd9b10a90906119f86876cca6c"   # daanexam.cls 的指紋，用來確認範本沒有被改寫
 VARS = ["ExamYear", "ExamSemester", "ExamTurn", "ExamSubject", "ExamClasses", "nExamClasses", "ExamSubmit"]
 SUBMIT = {"paper", "card", "sheet", "card+sheet", "exam+card", "exam+sheet"}
 
@@ -26,6 +29,10 @@ def braces(text, start):
             if depth == 0:
                 return text[start + 1:i]
     return ""
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def strip_comments(t):
@@ -52,6 +59,8 @@ def lint(raw, is_q, is_a=False):
         bad.append("適用班級與不適用班級都沒填")
     if v["ExamClasses"] and v["nExamClasses"]:
         bad.append("適用班級與不適用班級只能擇一填寫，另一欄要留空")
+    if "\\hspace" in v["ExamClasses"] + v["nExamClasses"]:
+        bad.append("班級裡不要加 \\hspace，頁首會自動左右填滿；沒用到的那一欄留空")
     if v["ExamSubmit"] and v["ExamSubmit"] not in SUBMIT:
         bad.append(f"\\ExamSubmit 只能是 {sorted(SUBMIT)}")
     if is_q and re.search(r"\\documentclass\[[^\]]*answer", t):
@@ -61,6 +70,23 @@ def lint(raw, is_q, is_a=False):
     body = t.split(r"\begin{document}", 1)[-1]
     if is_q and re.search(r"【答案|詳解|原稿有誤", body):
         bad.append("題目卷正文出現「答案／詳解／原稿有誤」")
+
+    if is_q:
+        fill = re.sub(r"\\begin\{enumerate\}\[.*?\](?=\s)", "", body)
+        if re.search(r"\\underline\{\s*\\hspace|(?<!_)_{4,}", fill) and "[免格號]" not in raw:
+            bad.append("有答案線沒有格號，請改用 \\blank{1}、\\blank{2}…連續編號（答案另寫在答案紙、以題號對應的考卷，加註 % [免格號]）")
+        if re.search(r"\\(?:newpage|pagebreak|clearpage|columnbreak)", body):
+            warn.append("用了強制換頁或換欄，確認不是為了湊版面，並看前一頁或前一欄下方有沒有空白")
+        m = re.search(r"%\s*\[原稿頁數\]\s*收到\s*(\d+)\s*，\s*標示\s*(\d+|無)(.*)", raw)
+        if not m:
+            bad.append("沒有填寫「% [原稿頁數] 收到 2，標示 3」，原稿沒印總頁數時標示寫「無」")
+        elif m[2] != "無" and int(m[1]) < int(m[2]):
+            if "老師確認：題目完整" in m[3]:
+                pass
+            elif "老師確認：先做部分" not in m[3]:
+                bad.append(f"原稿標示 {m[2]} 頁，只收到 {m[1]} 頁。先問老師，再於同一行註明「老師確認：題目完整」或「老師確認：先做部分」")
+            elif "試題結束" in body:
+                bad.append("題目還沒收齊，不能放【試題結束】")
 
     rules = [
         (r"\\underline\{[^{}]*[\u4e00-\u9fff]", "中文底線請用 \\uline，不用 \\underline"),
@@ -80,7 +106,7 @@ def lint(raw, is_q, is_a=False):
 
 def structure(raw):
     """列出大題與格數，供人工和原稿核對。"""
-    t = strip_comments(raw).split(r"\begin{document}", 1)[-1]
+    t = sheet.flatten(strip_comments(raw).split(r"\begin{document}", 1)[-1])
     out = []
     parts = re.split(r"\\subsection\*\s*\{", t)
     for p in parts[1:]:
@@ -111,6 +137,18 @@ def structure(raw):
     return out
 
 
+def blank_bottom(png, x0=0, x1=1):
+    """頁尾頁碼上方連續空白佔整頁高度的比例，可只量 x0～x1 的範圍；沒有 Pillow 時回傳 None。"""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    im = Image.open(png).convert("L").point(lambda v: 255 if v < 160 else 0)
+    w, h = im.size
+    box = im.crop((int(w * x0), int(h * .04), int(w * x1), int(h * .945))).getbbox()
+    return .945 - (box[3] / h + .04) if box else .9
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("tex")
@@ -123,11 +161,14 @@ def main():
     is_a = stem.upper().endswith("A")
     is_q = not is_a and not stem.upper().endswith("S")
     for f in ASSETS.iterdir():
-        if not (d / f.name).exists():
-            shutil.copy(f, d / f.name)
+        if (d / f.name).exists() and sha(d / f.name) != sha(f):
+            print(f"注意：{f.name} 和標準版不同，已還原。範本不可修改，也不要自行改寫。")
+        shutil.copy(f, d / f.name)
 
     raw = tex.read_text(encoding="utf-8")
     bad, warn = lint(raw, is_q, is_a)
+    if sha(ASSETS / "daanexam.cls") != CLS_SHA:
+        bad.append("skill 內的 daanexam.cls 被改過，請重新安裝 skill")
 
     pdf, log = d / f"{stem}.pdf", ""
     pdf.unlink(missing_ok=True)
@@ -145,6 +186,11 @@ def main():
     if errors or not pdf.exists():
         print("✗ 編譯失敗")
         print("\n".join(errors[:6]) or log[-1500:])
+        if bad:
+            print("先修正這些：\n" + "\n".join("  - " + x for x in bad))
+        lost = re.findall(r"File `([^']+)' not found", log)
+        if lost:
+            print(f"這個環境缺少 {'、'.join(sorted(set(lost)))}。不要刪掉套件或改寫範本，請告訴老師目前的環境無法製作，改用 Claude 網頁並開啟程式執行功能。")
         sys.exit(1)
 
     flat = log.replace("\n", "")
@@ -169,7 +215,34 @@ def main():
         f.unlink()
     subprocess.run(["pdftoppm", "-png", "-r", "110", str(pdf), str(prev / stem)], check=True)
 
-    print(f"✓ 編譯成功：{pages} 頁" + (f"，最後一頁剩 {float(remain[-1]):.0f}pt（整頁約 890pt）" if remain else ""))
+    shots = sorted(prev.glob(f"{stem}-*.png"))
+    if is_q:
+        base = re.search(r"\\renewcommand\{?\\vblank\}?\s*\{(?:\\par)?\s*\\vspace\{(\d+)", strip_comments(raw))
+        for i, f in enumerate(shots, 1):
+            gap = blank_bottom(f)
+            if gap is None:
+                warn.append("缺少 Pillow，無法量測頁面空白，請看預覽圖確認")
+                break
+            if i < len(shots) and gap > .12:
+                bad.append(f"第 {i} 頁下方空白 {gap:.0%}，移除強制換頁或加大留白，讓題目填滿")
+            elif i < len(shots) and "{multicols}{2}" in strip_comments(raw):
+                for side, x in (("左", (0, .49)), ("右", (.51, 1))):
+                    g = blank_bottom(f, *x)
+                    if g > .25:
+                        bad.append(f"第 {i} 頁{side}欄下方空白 {g:.0%}，移除 \\columnbreak 或調整留白，讓兩欄都填滿")
+            elif i == len(shots) > 1 and gap > .75:
+                bad.append(f"最後一頁幾乎空白（{gap:.0%}），請縮小 \\vblank 基本值，把內容收進前一頁")
+            elif i == len(shots) and gap > .3:
+                roomy = r"\vblank" in raw.split(r"\begin{document}")[-1] and (not base or int(base[1]) < 45)
+                (bad if roomy else warn).append(f"最後一頁下方空白 {gap:.0%}" + ("，作答留白太小，請加大 \\vblank 基本值" if roomy else "，能加大留白就加大"))
+    checked = None
+    if is_q and not (d / "recheck.txt").exists():
+        (bad if a.deliver else warn).append("還沒有做二次判讀（recheck.txt），通過比對前不能交付")
+    elif is_q:
+        checked, wrong = verify.compare(raw, (d / "recheck.txt").read_text(encoding="utf-8"))
+        if wrong or not checked:
+            bad.append(f"二次判讀還有 {wrong} 處不同" if checked else "recheck.txt 沒有內容或格式不對")
+    print(f"✓ 編譯成功：{pages} 頁" + (f"，最後一頁剩 {float(remain[-1]):.0f}pt（整頁約 890pt）" if remain and float(remain[-1]) >= 0 else ""))
     if not is_a:
         print("\n".join(structure(raw)))
     print("  預覽圖：" + "、".join(str(f.relative_to(d)) for f in sorted(prev.glob(f"{stem}-*.png"))))
@@ -208,6 +281,10 @@ def main():
             for g in set(re.findall(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", raw)):
                 if (d / g).is_file():
                     z.write(d / g, g)
+        if is_q:
+            note = [f"{name} 檢查紀錄", f"時間：{datetime.datetime.now():%Y-%m-%d %H:%M}", f"頁數：{pages}", f"二次判讀：比對 {checked} 題，全部相符",
+                    f"範本：標準版 {CLS_SHA[:8]}", *structure(raw), *(["註記："] + ["  " + x for x in tags] if tags else [])]
+            (out / f"{name}_檢查紀錄.txt").write_text("\n".join(note) + "\n", encoding="utf-8")
         print(f"已輸出：{out / name}.pdf、{name}_LaTeX原始檔.zip")
     sys.exit(2 if bad else 0)
 

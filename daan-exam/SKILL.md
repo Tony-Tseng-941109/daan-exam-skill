@@ -12,6 +12,20 @@ compatibility: 需要能執行程式並讀寫檔案的環境，具備 XeLaTeX（
 
 以下 `SKILL` 代表這個檔案所在的資料夾。
 
+## 開始前確認
+
+這個 skill 靠 `scripts/` 的程式和 `assets/tex/` 的範本才能做出正確的考卷，只讀文字規則不夠。先確認檔案都在，而且可以執行：
+
+```bash
+ls SKILL/scripts SKILL/assets/tex && which xelatex pdftoppm
+```
+
+- **只拿到網頁上的文字**（例如老師貼了 GitHub 網址）：先下載整包 `daan-exam.zip` 並解壓縮。不能下載時，請老師把 zip 直接上傳到對話。
+- **不可以自己重寫** `daanexam.cls` 或檢查程式。憑規則文字重寫的範本會少掉電路圖等功能，看起來相似，卻和全校格式不同。
+- **不能執行程式或缺少套件**：停下來告訴老師這個環境做不出正式考卷，不要用替代品交差。
+
+完成的依據是 `build.py --deliver` 成功輸出 PDF 和檢查紀錄。沒有檢查紀錄，就不能告訴老師考卷已完成或已核對。
+
 ## 流程
 
 ### 1. 讀完原稿
@@ -24,7 +38,12 @@ mkdir -p ~/exam && python3 SKILL/scripts/prepare.py ~/exam <老師上傳的檔�
 
 逐頁看圖，從頭到尾讀完再動手。小字、公式、電路圖和手寫字用 `crop.py` 放大。Word 和文字型 PDF 有 `text.txt` 可以複製文字，但公式、上下標、特殊符號常常跑掉，要以圖片為準。例外是 Word 內建方程式：轉成圖片時可能整個消失，`prepare.py` 會把它們列在 `text.txt` 的 ⟦⟧ 裡，兩邊要對照。題幹讀起來像少了式子，而兩邊都找不到時，請老師把 Word 另存成 PDF 再上傳。
 
-核對題數、格數、配分是否和大題標題相同。原稿常把「格」寫成「題」：一題有兩格時，18 題也可能是 20 格、100 分，這不是缺頁，直接把標題改成「每格 5 分，共 20 格」並加註 `% [已更正]`。換算成格數仍對不上，或原稿頁尾的總頁數比收到的多，才問老師是否漏傳頁面。
+核對題數、格數、配分是否和大題標題相同。原稿常把「格」寫成「題」：一題有兩格時，18 題也可能是 20 格、100 分，這不是缺頁，直接把標題改成「每格 5 分，共 20 格」並加註 `% [已更正]`。換算成格數仍對不上，才問老師是否漏傳頁面。
+
+看原稿頁尾的總頁數，把結果寫在 `exam_Q.tex` 開頭的 `% [原稿頁數]`。收到的頁數比較少時，一定要先問老師缺的那頁是什麼：
+
+- 缺的是答案紙或空白頁，題目已經齊全：在同一行註明「老師確認：題目完整」。
+- 缺的是題目，老師同意先做：註明「老師確認：先做部分」，卷末不放【試題結束】，並在交付時提醒還不能送印。
 
 同時快速解一遍每一題。沒有正確選項、條件不足、數值不合理這類問題，要解過才會發現，而考卷印出去之後就來不及了。
 
@@ -55,7 +74,9 @@ mkdir -p ~/exam && python3 SKILL/scripts/prepare.py ~/exam <老師上傳的檔�
 cd ~/exam && python3 SKILL/scripts/build.py exam_Q.tex
 ```
 
-它會編譯、檢查常見錯誤、列出題數格數與配分，並產生 `preview/` 預覽圖。不要修改 `daanexam.cls`，全校的考卷靠它維持一致。
+它會編譯、檢查常見錯誤、列出題數格數與配分，並產生 `preview/` 預覽圖。不要修改 `daanexam.cls`，全校的考卷靠它維持一致；`build.py` 每次都會還原成標準版。
+
+`build.py` 列出的「必修」要全部解決，「提醒」逐項看過。
 
 原稿有錯時：
 
@@ -68,8 +89,8 @@ cd ~/exam && python3 SKILL/scripts/build.py exam_Q.tex
 先看過每一頁預覽圖，確認版面。接著做二次判讀，用來抓抄錯的數字、sin/cos、正負號和漏掉的標示。這些錯誤只憑「看起來一樣」很難發現，卻可能讓一題變成沒有答案或有兩個答案，所以不能省略。
 
 1. 把原稿切成放大區塊，例如 2 欄 3 列：`python3 SKILL/scripts/crop.py --strips ~/exam/strips ~/exam/source/p01.png 2 3`
-2. 只看這些放大圖，把每一題重新抄成 `recheck.txt`（格式見 `verify.py` 開頭）。不要參考或複製 `exam_Q.tex`，否則會把同樣的錯再抄一次。已更正的錯字照更正後寫。
-3. 執行 `python3 SKILL/scripts/verify.py exam_Q.tex recheck.txt`。每一處不同都回到原稿放大確認，再改正錯的那一邊，直到沒有不同，或剩下的都確認只是寫法差異。
+2. 只看這些放大圖，把每一題重新抄成 `recheck.txt`（格式見 `verify.py` 開頭）。不要參考或複製 `exam_Q.tex`，否則會把同樣的錯再抄一次。已更正的錯字照更正後寫。大題標題、標點、粗體、底線也照原稿抄。
+3. 執行 `python3 SKILL/scripts/verify.py exam_Q.tex recheck.txt`。每一處不同都回到原稿放大確認，再改正錯的那一邊，直到 0 處不同；只是寫法差異時，把 `recheck.txt` 改成相同寫法。不可以直接拿題目卷的內容覆蓋 `recheck.txt`，那等於沒有檢查。`build.py --deliver` 會再比對一次，有任何不同就不會輸出。
 
 再逐項確認：
 
@@ -86,7 +107,7 @@ cd ~/exam && python3 SKILL/scripts/build.py exam_Q.tex
 python3 SKILL/scripts/build.py exam_Q.tex --deliver <輸出資料夾>
 ```
 
-會輸出題目卷 PDF 和 LaTeX 原始檔（zip）。繳交方式含「答案紙」時（`sheet`、`card+sheet`、`exam+sheet`），不必問老師，直接一起做一份空白答案紙，否則學生沒有地方作答：
+會輸出題目卷 PDF、LaTeX 原始檔（zip）和檢查紀錄，三個都交給老師，檔名不要改。繳交方式含「答案紙」時（`sheet`、`card+sheet`、`exam+sheet`），不必問老師，直接一起做一份空白答案紙，否則學生沒有地方作答：
 
 ```bash
 python3 SKILL/scripts/sheet.py exam_Q.tex && python3 SKILL/scripts/build.py exam_A.tex --deliver <輸出資料夾>

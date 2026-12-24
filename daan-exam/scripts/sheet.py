@@ -33,6 +33,28 @@ def group(t, i):
     return ""
 
 
+def flatten(t):
+    r"""把巢狀 enumerate 的子題改寫成 \item[(1)] 形式，讓各程式用同一種方式數題號。"""
+    out, stack, pos = [], [], 0
+    for m in re.finditer(r"\\begin\{enumerate\}(\[[^\]]*\](?=\s))?|\\end\{enumerate\}|\\item(?![a-zA-Z])(\s*\[)?", t):
+        out.append(t[pos:m.start()])
+        pos = m.end()
+        s = m[0]
+        if s.startswith("\\begin"):
+            stack.append([m[1] or "", 0])
+        elif s.startswith("\\end"):
+            if stack:
+                stack.pop()
+        elif len(stack) > 1 and not m[2]:
+            stack[-1][1] += 1
+            n, style = stack[-1][1], stack[-1][0][1:-1] or "(a)"
+            mark = {"1": str(n), "a": chr(96 + n), "A": chr(64 + n), "i": ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii"][min(n, 8) - 1]}
+            label = re.sub(r"(?<![a-zA-Z])[1aAi](?![a-zA-Z])", lambda k: mark[k[0]], style, count=1)
+            s = "\\item[(" + label.strip("().（） ") + ")]"
+        out.append(s)
+    return "".join(out) + t[pos:]
+
+
 def variable(t, name):
     m = re.search(r"\\renewcommand\{?\\" + name + r"\}?\s*\{", t)
     return group(t, m.end() - 1).strip() if m else ""
@@ -40,7 +62,7 @@ def variable(t, name):
 
 def sections(raw):
     """回傳 [(標題, 種類, 題號清單)]，種類為 choice、blank、work。"""
-    t = re.sub(r"(?<!\\)%.*", "", raw).split(r"\begin{document}", 1)[-1]
+    t = flatten(re.sub(r"(?<!\\)%.*", "", raw).split(r"\begin{document}", 1)[-1])
     out, last = [], 0
     for m in re.finditer(r"\\subsection\*\s*\{", t):
         title = group(t, m.end() - 1).strip()
