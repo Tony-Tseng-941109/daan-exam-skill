@@ -4,9 +4,11 @@
 用法：
   python3 build.py exam_Q.tex                編譯並檢查，預覽圖在 preview/
   python3 build.py exam_S.tex --deliver DIR  檢查通過後，把 PDF 和 .tex 放進 DIR
-exam_Q.tex 是題目卷，exam_S.tex 是詳解。缺少的範本與套件檔會自動複製到同一個資料夾。
+exam_Q.tex 是題目卷，exam_S.tex 是詳解，exam_A.tex 是 sheet.py 產生的空白答案紙。缺少的範本與套件檔會自動複製到同一個資料夾。
 """
 import argparse, pathlib, re, shutil, subprocess, sys, zipfile
+
+import sheet
 
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets" / "tex"
 VARS = ["ExamYear", "ExamSemester", "ExamTurn", "ExamSubject", "ExamClasses", "nExamClasses", "ExamSubmit"]
@@ -38,7 +40,7 @@ def variables(t):
     return out
 
 
-def lint(raw, is_q):
+def lint(raw, is_q, is_a=False):
     """回傳 (必修, 提醒)。"""
     bad, warn = [], []
     t = strip_comments(raw)
@@ -54,7 +56,7 @@ def lint(raw, is_q):
         bad.append(f"\\ExamSubmit 只能是 {sorted(SUBMIT)}")
     if is_q and re.search(r"\\documentclass\[[^\]]*answer", t):
         bad.append("題目卷用到了 answer 選項")
-    if not is_q and not re.search(r"\\documentclass\[[^\]]*answer", t):
+    if not is_q and not is_a and not re.search(r"\\documentclass\[[^\]]*answer", t):
         bad.append("詳解沒有加 answer 選項")
     body = t.split(r"\begin{document}", 1)[-1]
     if is_q and re.search(r"【答案|詳解|原稿有誤", body):
@@ -118,13 +120,14 @@ def main():
     if not tex.exists():
         sys.exit(f"找不到 {tex}")
     d, stem = tex.parent, tex.stem
-    is_q = not stem.upper().endswith("S")
+    is_a = stem.upper().endswith("A")
+    is_q = not is_a and not stem.upper().endswith("S")
     for f in ASSETS.iterdir():
         if not (d / f.name).exists():
             shutil.copy(f, d / f.name)
 
     raw = tex.read_text(encoding="utf-8")
-    bad, warn = lint(raw, is_q)
+    bad, warn = lint(raw, is_q, is_a)
 
     pdf, log = d / f"{stem}.pdf", ""
     pdf.unlink(missing_ok=True)
@@ -167,7 +170,8 @@ def main():
     subprocess.run(["pdftoppm", "-png", "-r", "110", str(pdf), str(prev / stem)], check=True)
 
     print(f"✓ 編譯成功：{pages} 頁" + (f"，最後一頁剩 {float(remain[-1]):.0f}pt（整頁約 890pt）" if remain else ""))
-    print("\n".join(structure(raw)))
+    if not is_a:
+        print("\n".join(structure(raw)))
     print("  預覽圖：" + "、".join(str(f.relative_to(d)) for f in sorted(prev.glob(f"{stem}-*.png"))))
     tags = re.findall(r"%\s*(\[(?:待確認|原稿疑誤|答案存疑|已更正)\].*)", raw)
     if tags:
@@ -178,6 +182,12 @@ def main():
         diff = [k for k, x in variables(strip_comments(raw)).items() if x != q[k]]
         if diff:
             bad.append("和題目卷的卷頭不一致：" + "、".join(diff))
+        if is_a:
+            m = re.search(r"^% 內容：(.*?)( --work)?$", raw, re.M)
+            if not m or m[1] != sheet.signature((d / "exam_Q.tex").read_text(encoding="utf-8"), bool(m[2])):
+                bad.append("題目卷的題號或格數改過，請重新執行 sheet.py")
+    if is_q and "sheet" in variables(strip_comments(raw))["ExamSubmit"] and not (d / "exam_A.tex").exists():
+        warn.append("繳交方式含答案紙，題目卷定稿後要用 sheet.py 產生答案紙")
     for title, items in (("必修", bad), ("提醒（逐項看過，合理就保留）", warn)):
         if items:
             print(f"{title}：")
@@ -186,7 +196,7 @@ def main():
         if bad:
             sys.exit("還有必修項目，沒有輸出交付檔。")
         v = variables(strip_comments(raw))
-        name = "_".join([f"{v['ExamYear']}-{v['ExamSemester']}", v["ExamTurn"], v["ExamSubject"], "題目卷" if is_q else "詳解"])
+        name = "_".join([f"{v['ExamYear']}-{v['ExamSemester']}", v["ExamTurn"], v["ExamSubject"], "題目卷" if is_q else "答案紙" if is_a else "詳解"])
         name = re.sub(r"[\\/:*?\"<>|${}\s]+", "", name)
         out = pathlib.Path(a.deliver)
         out.mkdir(parents=True, exist_ok=True)

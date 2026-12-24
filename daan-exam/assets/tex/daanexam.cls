@@ -4,6 +4,7 @@
 % 用法：
 %   \documentclass{daanexam}            % 題目卷
 %   \documentclass[answer]{daanexam}    % 詳解（標題顯示紅字「答案 Answer」）
+%   \documentclass[sheet]{daanexam}     % 空白答案紙（由 sheet.py 產生）
 %   紙張選項：b4paper（預設，ISO B4 250x353）、jisb4paper（JIS B4 257x364）、a4paper、a3paper
 %
 % 導言區變數（以 \renewcommand 覆寫）：
@@ -15,12 +16,15 @@
 % 正文第一行：\MakeExamHeader
 % ============================================================
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{daanexam}[2026/12/25 v2.0 Da-An Vocational HS exam class (skill)]
+\ProvidesClass{daanexam}[2026/12/25 v2.1 Da-An Vocational HS exam class (skill)]
 
 % ---------------- 類別選項 ---------------- %
 \newif\ifShowAnswer
 \ShowAnswerfalse
 \DeclareOption{answer}{\ShowAnswertrue}
+\newif\ifAnswerSheet
+\AnswerSheetfalse
+\DeclareOption{sheet}{\AnswerSheettrue}
 \DeclareOption{question}{\ShowAnswerfalse}
 \newcommand{\daanexam@paper}{b4paper}
 \DeclareOption{a3paper}{\renewcommand{\daanexam@paper}{a3paper}}
@@ -127,7 +131,7 @@
     \begin{minipage}[t]{#1}\vspace{0pt}\centering #3\end{minipage}\par}
 \newcommand{\vblank}{\par\vspace{45pt plus 80pt minus 20pt}}      % 計算題留白
 \newcommand{\sblank}{\par\vspace{8pt plus 30pt minus 4pt}}        % 觀念題留白
-\ifShowAnswer\else\flushbottom\fi
+\ifShowAnswer\else\ifAnswerSheet\raggedbottom\else\flushbottom\fi\fi
 
 % ---------------- 考卷變數 ---------------- %
 \newcommand{\ExamYear}{??}
@@ -163,7 +167,56 @@
 
 % ---------------- 考卷標題與學生資訊欄 ---------------- %
 \newcommand{\daan@sub}[1]{\daan@tick{\ExamSubmit}{#1}}
-\newcommand{\MakeExamHeader}{%
+\newcommand{\daan@studentline}{%
+    班級：\underline{\hspace{70pt}}
+    學生姓名：\underline{\hspace{70pt}}
+    座號：\underline{\hspace{70pt}}}
+\newcommand{\MakeExamHeader}{\ifAnswerSheet\daan@sheetheader\else\daan@examheader\fi}
+
+% ---------------- 答案紙 ---------------- %
+\newcommand{\daan@sheetheader}{%
+\noindent
+\begin{minipage}[c]{\dimexpr\textwidth-110pt\relax}
+    \section*{市立大安高工\ExamYear 學年度第\ExamSemester 學期 \ \ExamTurn \quad 答案紙}
+    \section*{科目：\ExamSubject}
+\end{minipage}\hfill
+\begin{tabular}{|>{\centering\arraybackslash}m{80pt}|}
+    \hline 得分\\ \hline \rule{0pt}{46pt}\\ \hline
+\end{tabular}
+\vspace{8pt}
+\section*{\daan@studentline}
+\vspace{4pt}}
+
+\newlength{\AnsCellHeight}\setlength{\AnsCellHeight}{60pt}   % 填充格高
+\newlength{\AnsWorkHeight}\setlength{\AnsWorkHeight}{190pt}  % 計算題作答區高
+\newlength{\daan@cw}
+\newcounter{daan@n}
+\newcommand{\daan@count}[1]{\setcounter{daan@n}{0}\@for\daan@x:=#1\do{\stepcounter{daan@n}}}
+\newcommand{\daan@cells}[2]{\def\daan@row{}\@for\daan@x:=#2\do{%
+    \expandafter\g@addto@macro\expandafter\daan@row\expandafter{\expandafter&\expandafter#1\expandafter{\daan@x}}}}
+\newcommand{\daan@empty}[1]{}
+\newcommand{\daan@plain}[1]{#1}
+% \AnsChoice{1,2,…}：一列題號、一列答案，每列最多 10 題
+\newcommand{\AnsChoice}[1]{\par\noindent{%
+    \daan@count{#1}\setlength{\tabcolsep}{0pt}\renewcommand{\arraystretch}{1}%
+    \setlength{\daan@cw}{\dimexpr(\textwidth-48pt-12\arrayrulewidth)/10\relax}%
+    \daan@cells{\daan@plain}{#1}\let\daan@nos\daan@row
+    \daan@cells{\daan@empty}{#1}%
+    \edef\daan@spec{|>{\noexpand\centering\noexpand\arraybackslash}m{48pt}|*{\arabic{daan@n}}{>{\noexpand\centering\noexpand\arraybackslash}m{\the\daan@cw}|}}%
+    \expandafter\tabular\expandafter{\daan@spec}\hline
+    \rule[-5pt]{0pt}{17pt}題號\daan@nos\\ \hline
+    \rule[-10pt]{0pt}{28pt}答案\daan@row\\ \hline
+    \endtabular}\par\vspace{6pt}}
+% \AnsBlank{(1),(2),…}：填充格子，題號在左上角，每列最多 4 格
+\newcommand{\daan@fbox}[1]{\fbox{\begin{minipage}[t][\AnsCellHeight][t]{\dimexpr\daan@cw-\fboxrule\relax}\vspace{4pt}\hspace*{5pt}#1\end{minipage}}\kern-\fboxrule}
+\newcommand{\AnsBlank}[1]{\par\nointerlineskip\noindent{%
+    \setlength{\fboxsep}{0pt}\setlength{\daan@cw}{\dimexpr(\textwidth-\fboxrule)/4\relax}%
+    \@for\daan@x:=#1\do{\expandafter\daan@fbox\expandafter{\daan@x}}}\par\nointerlineskip\vspace{-\fboxrule}}
+% \AnsWork{1.}：計算題作答區
+\newcommand{\AnsWork}[1]{\par\noindent{\setlength{\fboxsep}{0pt}%
+    \fbox{\begin{minipage}[t][\AnsWorkHeight][t]{\dimexpr\textwidth-2\fboxrule\relax}\vspace{4pt}\hspace*{5pt}#1\end{minipage}}}\par\vspace{6pt}}
+
+\newcommand{\daan@examheader}{%
 \begin{minipage}{.6\textwidth}
     \section*{市立大安高工\ExamYear 學年度第\ExamSemester 學期 \ \ExamTurn}
 \end{minipage}
@@ -178,10 +231,7 @@
 \ifShowAnswer
     \quad \textcolor{red}{\Large \textbf{答案 Answer}}
 \else
-    \hfill
-    班級：\underline{\hspace{70pt}}
-    學生姓名：\underline{\hspace{70pt}}
-    座號：\underline{\hspace{70pt}}
+    \hfill\daan@studentline
 \fi
 }}
 
