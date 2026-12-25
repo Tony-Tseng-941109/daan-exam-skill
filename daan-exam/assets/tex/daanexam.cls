@@ -16,7 +16,7 @@
 % 正文第一行：\MakeExamHeader
 % ============================================================
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{daanexam}[2026/12/25 v2.1 Da-An Vocational HS exam class (skill)]
+\ProvidesClass{daanexam}[2026/12/25 v2.4 Da-An Vocational HS exam class (skill)]
 
 % ---------------- 類別選項 ---------------- %
 \newif\ifShowAnswer
@@ -124,20 +124,82 @@
 \newcommand{\abs}[1]{\left| #1 \right|}                       % 絕對值
 \newcommand\vect[1]{\overrightharp{\vphantom{T}\,#1\,}}       % 向量，下標寫外面
 
-\newcommand{\blank}[1]{\underline{\hspace{30pt}\textcolor{black!50}{(#1)}\hspace{30pt}}}  % 填空格號
+% \blank{1}：填空格號。答案線可伸縮，由它吸收同一行的空白，字距才不會被撐開
+\newcommand{\daan@line}{\nobreak\leaders\hrule height -5.4pt depth 5.8pt\hskip 30pt plus 30pt minus 6pt\relax}
+\newcommand{\blank}[1]{\ifmmode\underline{\hspace{30pt}\textcolor{black!50}{(#1)}\hspace{30pt}}\else
+    \leavevmode\ifdim\lastkern>0pt\ifdim\lastkern<20sp\hfil\penalty200\hfilneg\fi\fi   % 前面是中文字（xeCJK 的記號）才可換行，左引號後面不可；換行時上一行靠左，不撐開字距
+    \null\daan@line\nobreak
+    \begingroup\setbox0\hbox{\textcolor{black!50}{(#1)}}%
+    \hbox to \wd0{\rlap{\copy0}\leaders\hrule height -5.4pt depth 5.8pt\hfill}\endgroup
+    \daan@line\null\fi}
 % \sidefig{圖寬}{題文}{圖}：小圖放在題目右側，題文自動使用剩餘寬度
 \newcommand{\sidefig}[3]{%
     \begin{minipage}[t]{\dimexpr\linewidth-#1-12pt\relax}\strut #2\end{minipage}\hfill
     \begin{minipage}[t]{#1}\vspace{0pt}\centering #3\end{minipage}\par}
 \newcommand{\vblank}{\par\vspace{45pt plus 80pt minus 20pt}}      % 計算題留白
-\newcommand{\sblank}{\par\vspace{8pt plus 30pt minus 4pt}}        % 觀念題留白
+\newcommand{\sblank}{\par\vspace{12pt plus 30pt minus 4pt}}        % 觀念題留白
 \ifShowAnswer\else\ifAnswerSheet\raggedbottom\else\flushbottom\fi\fi
+\binoppenalty=9000   % 2.5 \times 10^5 這類數字不從乘號斷成兩行
+% 大題標題下的作答說明：和第一題留出間距。原稿是粗體就寫 \secnote{\textbf{…}}
+\newcommand{\secnote}[1]{\par\noindent #1\par\vspace{8pt}}
+% \begin{onsheet} … \end{onsheet}：題目只印在答案紙。題目卷不印出，但照樣參加比對；sheet.py 會把內容搬到答案紙
+\NewDocumentEnvironment{onsheet}{+b}{\ifAnswerSheet #1\fi}{}
+% 題幹內的數條敘述：\begin{stmts} \stm{①} … \stm{②} … \end{stmts}，編號照原稿，換行後對齊文字
+\xeCJKDeclareCharClass{CJK}{"2460 -> "2473}
+\newenvironment{stmts}{\par\leftskip=1.7em\parindent=0pt\relax}{\par}
+\newcommand{\stm}[1]{\par\leavevmode\hspace*{-1.7em}\makebox[1.7em][l]{#1}\ignorespaces}
+% 線圈：#1 匝距（預設 0.45）、#2 名稱、#3 起點 x、#4 匝數、#5 鐵心半高；鐵心中心在 y=0，背面的線不畫
+% \coilup：前側導線由下往上（起點在前側）；\coildown：前側導線由上往下（起點在背面）
+% 兩端都在鐵心下緣，名稱是 (名稱-a)、(名稱-b)，由左到右
+\newcommand{\coilup}[5][0.45]{%
+    \coordinate (#2-a) at (#3,-#5); \coordinate (#2-b) at ({#3+(#4-.5)*#1},-#5);
+    \foreach \daan@i in {1,...,#4} {
+        \draw[thick] ({#3+(\daan@i-1)*#1},-#5) -- ++(0,{2*#5}) -- ++(0,.05) arc[start angle=180, end angle=0, radius={#1/4}] -- ++(0,-.05);
+        \ifnum\daan@i<#4 \draw[thick] ({#3+(\daan@i-.5)*#1},-#5) -- ++(0,-.05) arc[start angle=180, end angle=360, radius={#1/4}] -- ++(0,.05);\fi}}
+\newcommand{\coildown}[5][0.45]{%
+    \coordinate (#2-a) at (#3,-#5); \coordinate (#2-b) at ({#3+(#4-.5)*#1},-#5);
+    \foreach \daan@i in {1,...,#4} {
+        \draw[thick] ({#3+(\daan@i-1)*#1},#5) -- ++(0,.05) arc[start angle=180, end angle=0, radius={#1/4}] -- ++(0,-.05) -- ++(0,{-2*#5});
+        \ifnum\daan@i<#4 \draw[thick] ({#3+(\daan@i-.5)*#1},-#5) -- ++(0,-.05) arc[start angle=180, end angle=360, radius={#1/4}] -- ++(0,.05);\fi}}
 % 詳解：分數不碰到上下行；同一題的文字和附圖盡量不拆到兩欄
 \ifShowAnswer
+    \setlength{\columnsep}{24pt}    % 兩位數題號會往左凸出，欄距要夠寬才不會黏到左欄
+    % 頁尾放不下幾行內容時，「詳解」標題跟著換到下一頁
+    \let\daan@subsub\subsubsection
+    \renewcommand{\subsubsection}{\par\penalty-100
+        \ifdim\dimexpr\pagegoal-\pagetotal\relax<110pt \newpage\fi\daan@subsub}
+    % 一行只剩長算式放不下時，右邊留白，不撐開字距
+    \AtBeginDocument{\rightskip=0pt plus 4em\relax\@rightskip=\rightskip}
     \AtBeginDocument{\lineskip=5pt\lineskiplimit=4pt\interlinepenalty=10000\@beginparpenalty=10000\raggedcolumns}
 \fi
 % \begin{enumerate}[\AnsLine 1.]：答案線在題號前，一位數和兩位數題號的線都對齊
 \newcommand{\AnsLine}{\underline{\hspace{60pt}}\ifnum\value{enumi}<10 \phantom{1}\fi\ }
+
+% \uline{中文}：ulem 的底線文字整段不能換行，會把同一行的字距撐開，所以在中文字之間加上可換行的位置
+\NewCommandCopy\daan@uline\uline
+\newcommand{\daan@ulbreak}{\hskip 0pt plus .8pt\relax}
+\ExplSyntaxOn
+\tl_new:N \l__daan_ul_tl
+\cs_new_protected:Npn \__daan_uline:n #1
+  {
+    \tl_set:Nn \l__daan_ul_tl {#1}
+    \prg_replicate:nn {2}
+      {
+        \regex_replace_all:nnN
+          { ([\x{3400}-\x{9FFF}])([\x{3400}-\x{9FFF}]) }
+          { \1\c{daan@ulbreak}\2 } \l__daan_ul_tl
+      }
+    \exp_args:NV \daan@uline \l__daan_ul_tl
+  }
+\cs_new_eq:NN \daan@ul@main \__daan_uline:n
+\ExplSyntaxOff
+\DeclareRobustCommand{\uline}[1]{\daan@ul@main{#1}}
+
+% 比例式 2 : 1 不在冒號處換行
+\mathchardef\daan@colonchar="003A
+\begingroup\lccode`\~=`\:\lowercase{\endgroup\def\daan@colon{\def~{\mathrel{\daan@colonchar}\nobreak}}}
+\AtBeginDocument{\daan@colon\mathcode`\:="8000 }
+\tikzset{every picture/.append style={/utils/exec={\mathcode`\:="303A\relax}}}   % 圖內維持原設定，否則舊版 TikZ 會卡死
 
 % ---------------- 考卷變數 ---------------- %
 \newcommand{\ExamYear}{??}
@@ -167,7 +229,8 @@
 \setlength{\headheight}{18pt}
 \pagestyle{fancy}
 \fancyhf{}
-\chead{\daan@headline}
+\chead{\daan@headline\ifAnswerSheet\ifnum\value{page}>1
+    \makebox[0pt][r]{\raisebox{-27pt}[0pt][0pt]{\makebox[\textwidth][l]{\textbf{\daan@studentline}}}}\fi\fi}  % 答案紙每一頁都能認出是誰的
 \cfoot{第\thepage 頁，共\pageref{LastPage} 頁}
 \renewcommand{\headrulewidth}{0pt}
 

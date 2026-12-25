@@ -6,9 +6,11 @@
   <工作資料夾>/source/pNN.png   逐頁圖片（150 dpi，照片會先轉正）
   <工作資料夾>/source/text.txt  文字層（掃描檔與照片沒有文字層）
   <工作資料夾>/source/media/    docx 內嵌的原始圖片
-Word 方程式轉成圖片時可能整個消失，所以 docx 會另外直接讀出文字與方程式，寫在 text.txt。
+Word 方程式（含舊式的 EQ 功能變數）轉成圖片時可能整個消失，所以 docx 會另外直接讀出文字、方程式、
+插入符號和上下標，寫在 text.txt。build.py 會拿裡面的分數和根號核對題目卷。
 """
-import pathlib, shutil, subprocess, sys, zipfile
+import pathlib, re, shutil, subprocess, sys, zipfile
+import unicodedata
 import xml.etree.ElementTree as ET
 
 WORD = {".doc", ".docx", ".odt", ".rtf"}
@@ -22,6 +24,100 @@ def run(cmd):
     return r.stdout
 
 
+# Symbol 字型的字碼對應
+SYMBOL = {**dict(zip(range(0x41, 0x5B), "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ")), **dict(zip(range(0x61, 0x7B), "αβχδεφγηιϕκλμνοπθρστυϖωξψζ")),
+          0x2D: "−", 0x5E: "⊥", 0xA3: "≤", 0xA5: "∞", 0xAE: "→", 0xB0: "°", 0xB1: "±", 0xB3: "≥", 0xB4: "×", 0xB6: "∂", 0xB7: "·",
+          0xB8: "÷", 0xB9: "≠", 0xBB: "≈", 0xD0: "∠", 0xD1: "∇", 0xD6: "√", 0xD7: "·", 0xDE: "⇒", 0xE5: "∑", 0xF2: "∫"}
+
+BOXES = {"wingdings": {0x6C: "●", 0x6E: "■", 0x6F: "□", 0x71: "□", 0xA8: "□", 0xFC: "✓", 0xFD: "☒", 0xFE: "☑"},
+         "wingdings 2": {0x50: "✓", 0x52: "☑", 0x54: "☒", 0xA2: "■", 0xA3: "□"}}
+
+
+def symbol(code):
+    return SYMBOL.get(code & 0xFF, chr(code & 0xFF) if 0x20 <= code & 0xFF < 0x7F else "⟦符號？⟧")
+
+
+def plain(s):
+    """數學斜體字母換回一般字母，Symbol 字型的私用字碼換成對應符號。"""
+    out = ""
+    for c in s:
+        n = ord(c)
+        if 0x1D400 <= n <= 0x1D7FF:
+            c = unicodedata.normalize("NFKC", c)
+        elif 0xF020 <= n <= 0xF0FF:
+            c = symbol(n)
+        out += c
+    return out
+
+
+def eq_field(s):
+    """把 Word 的 EQ 功能變數（\\F 分數、\\R 根號、\\S 上下標、\\X 框線、\\B 括號…）轉成接近 LaTeX 的文字。"""
+    out, i = "", 0
+    while i < len(s):
+        if s[i] == "⟦":                                  # 裡層已經轉好
+            j = s.find("⟧", i)
+            out, i = out + s[i + 1:j], j + 1
+            continue
+        m = re.match(r"\\([a-zA-Z])((?:\s*\\(?:[a-zA-Z]+\d*|[^\w\s,;]))*)\s*\(", s[i:])
+        if not m:
+            if s[i] == "\\" and i + 1 < len(s) and not s[i + 1].isalnum():
+                i += 1                                   # \, \( 是文字
+            out, i = out + s[i], i + 1
+            continue
+        args, cur, depth, i = [], "", 1, i + m.end()
+        while i < len(s):
+            c = s[i]
+            if c == "⟦":
+                j = s.find("⟧", i) + 1
+                cur, i = cur + s[i:j], j
+                continue
+            if c == "\\" and i + 1 < len(s) and not s[i + 1].isalnum():
+                cur, i = cur + s[i:i + 2], i + 2
+                continue
+            depth += (c == "(") - (c == ")")
+            i += 1
+            if not depth:
+                break
+            if c in ",;" and depth == 1:
+                args.append(cur)
+                cur = ""
+            else:
+                cur += c
+        args = [eq_field(a).strip() for a in args + [cur]]
+        k, opt = m[1].upper(), m[2].upper()
+        if k == "F" and len(args) == 2:
+            out += f"\\frac{{{args[0]}}}{{{args[1]}}}"
+        elif k == "R":
+            out += f"\\sqrt[{args[0]}]{{{args[-1]}}}" if len(args) > 1 and args[0] else f"\\sqrt{{{args[-1]}}}"
+        elif k == "S":
+            out += ("_" if "\\DO" in opt else "^") + f"{{{args[0]}}}" if len(args) == 1 else f"^{{{args[0]}}}_{{{args[-1]}}}"
+        elif k == "X" and "\\TO" in opt:
+            out += f"\\overline{{{args[0]}}}"
+        elif k == "B":
+            out += "(" + ",".join(args) + ")"
+        elif k == "I" and len(args) == 3:
+            out += f"∫_{{{args[0]}}}^{{{args[1]}}}{{{args[2]}}}"
+        elif k == "A":
+            out += "[" + "; ".join(args) + "]"
+        else:
+            out += ",".join(args)
+    return out.strip()
+
+
+def fields(s, count):
+    """處理功能變數：\x01 開始、\x02 結果開始、\x03 結束。EQ 轉成式子，其他留顯示結果。"""
+    def one(m):
+        code, result = m[1].strip(), m[2] or ""
+        if re.match(r"EQ\b", code, re.I):
+            count["EQ 功能變數公式"] += 1 - code.count("⟦")       # 裡層的併入外層，只算一個
+            return f"⟦{eq_field(code[2:].strip())}⟧"
+        return result or re.sub(r"^QUOTE\s*|\"", "", code) if code.upper().startswith("QUOTE") else result
+    n = 1
+    while n:
+        s, n = re.subn("\x01([^\x01-\x03]*)(?:\x02([^\x01-\x03]*))?\x03", one, s)
+    return re.sub("[\x01-\x03]", "", s)
+
+
 def local(e):
     return e.tag.rsplit("}", 1)[-1]
 
@@ -32,7 +128,7 @@ def omml(e):
     part = lambda k: omml(kids[k]) if k in kids else ""
     n = local(e)
     if n == "t":
-        return e.text or ""
+        return plain(e.text or "")
     if n == "f":
         return f"\\frac{{{part('num')}}}{{{part('den')}}}"
     if n == "sSup":
@@ -59,7 +155,9 @@ def omml(e):
 
 def read_docx(src, media):
     """依段落順序讀出 docx 的文字，方程式標成 ⟦…⟧，圖片標成 ⟦圖⟧。"""
-    lines, count = [], {"方程式": 0, "圖片": 0, "OLE 物件（多為 MathType 方程式）": 0}
+    lines, count = [], {"方程式": 0, "EQ 功能變數公式": 0, "圖片": 0, "OLE 物件（多為 MathType 方程式）": 0}
+
+    attr = lambda e, k: next((v for a, v in e.attrib.items() if a.rsplit("}", 1)[-1] == k), "")
 
     def walk(e):
         n = local(e)
@@ -67,7 +165,22 @@ def read_docx(src, media):
             count["方程式"] += 1
             return f"⟦{omml(e)}⟧"
         if n == "t":
-            return e.text or ""
+            return plain(e.text or "")
+        if n == "instrText":
+            return plain(e.text or "")
+        if n == "fldChar":
+            return {"begin": "\x01", "separate": "\x02", "end": "\x03"}.get(attr(e, "fldCharType"), "")
+        if n == "fldSimple":
+            return "\x01" + attr(e, "instr") + "\x02" + "".join(walk(c) for c in e) + "\x03"
+        if n == "sym":
+            code = int(attr(e, "char") or "0", 16)
+            font = attr(e, "font").lower()
+            return symbol(code) if "symbol" in font else BOXES.get(font, {}).get(code & 0xFF, "⟦符號？⟧")
+        if n == "r":
+            text = "".join(walk(c) for c in e)
+            up = next((attr(v, "val") for p in e if local(p) == "rPr" for v in p if local(v) == "vertAlign"), "")
+            mark = {"superscript": "^", "subscript": "_"}.get(up)
+            return f"{mark}{{{text}}}" if mark and text.strip() and not re.search("[\x01-\x03⟦]", text) else text
         if n == "tab":
             return "\t"
         if n == "br":
@@ -91,7 +204,8 @@ def read_docx(src, media):
 
     with zipfile.ZipFile(src) as z:
         for part in ["word/document.xml"] + sorted(x for x in z.namelist() if x.startswith(("word/header", "word/footer")) and x.endswith(".xml")):
-            lines.append(walk(ET.fromstring(z.read(part))))
+            text = fields(walk(ET.fromstring(z.read(part))), count)
+            lines.append(re.sub(r"([\^_])\{([^{}]*)\}(?:\1\{([^{}]*)\})+", lambda m: m[1] + "{" + re.sub(r"\}[\^_]\{", "", m[0][2:-1]) + "}", text))
         for x in z.namelist():
             if x.startswith("word/media/"):
                 media.mkdir(exist_ok=True)
@@ -121,6 +235,11 @@ def main():
                 if count:
                     print("！Word 內有 " + "、".join(f"{k} {v} 個" for k, v in count.items())
                           + "。轉成圖片後可能消失或變形，請逐一確認圖片上看得到，看不到就以 text.txt 為準。")
+                math = [l.strip() for l in body.split("\n") if re.search(r"⟦[^⟧]*\\(?:frac|sqrt)|⟦符號", l)]
+                if math:
+                    print("有分數、根號或讀不出的符號的地方（抄題時逐一核對）：\n" + "\n".join("  " + l[:160] for l in math))
+            else:
+                print(f"！{ext} 檔的公式無法直接讀出，轉成圖片時可能消失。題目讀起來像少了式子時，請老師另存成 PDF 再上傳。")
         elif ext == ".pdf":
             pdf = src
         elif ext in IMAGE:
